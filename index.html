@@ -921,11 +921,18 @@ let gradeMode = false;
 const TODAS = 'TODAS';
 
 function uid() { return Math.random().toString(36).slice(2,10); }
-function save() {
+function saveLocal() {
   openDB().then(db => {
     const tx = db.transaction(DB_STORE, 'readwrite');
     tx.objectStore(DB_STORE).put(data, DB_KEY);
   }).catch(() => {});
+}
+function save() {
+  saveLocal();
+  if (typeof currentUser !== 'undefined' && currentUser) {
+    clearTimeout(window._cloudSaveTimer);
+    window._cloudSaveTimer = setTimeout(() => saveToCloud(), 1500);
+  }
 }
 function allCats() { return [...data.cats]; }
 
@@ -2178,15 +2185,7 @@ async function loadFromCloud() {
   return null;
 }
 
-// Override do save para incluir nuvem
-const _originalSave = save;
-function save() {
-  _originalSave();
-  if (currentUser) {
-    clearTimeout(window._cloudSaveTimer);
-    window._cloudSaveTimer = setTimeout(() => saveToCloud(), 1500);
-  }
-}
+// Override do save para incluir nuvem — já integrado na função save() principal acima
 
 loginBtn.onclick = async () => {
   if (currentUser) {
@@ -2234,7 +2233,7 @@ fbAuth.onAuthStateChanged(async (user) => {
           if (t.dueDate === undefined) t.dueDate = null;
           if (t.dueTime === undefined) t.dueTime = null;
         });
-        _originalSave(); // salva no IndexedDB local também
+        saveLocal(); // salva no IndexedDB local também
         cur = Math.max(0, allCats().indexOf('TAREFAS'));
         render();
         showSyncMsg('☁️ SINCRONIZADO!');
