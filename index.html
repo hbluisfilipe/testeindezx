@@ -928,6 +928,7 @@ function saveLocal() {
   }).catch(() => {});
 }
 function save() {
+  data.updatedAt = Date.now();
   saveLocal();
   if (typeof currentUser !== 'undefined' && currentUser) {
     clearTimeout(window._cloudSaveTimer);
@@ -2211,17 +2212,32 @@ fbAuth.onAuthStateChanged(async (user) => {
   if (user) {
     showSyncMsg('⏳ SINCRONIZANDO...', 5000);
     const cloudData = await loadFromCloud();
+
     if (cloudData && cloudData.cats) {
-      // Merge: nuvem + local
-      const localData = data;
-      // Usa nuvem como base se for mais recente
-      if (!cloudData.updatedAt || (localData.tasks && localData.tasks.length > cloudData.tasks.length)) {
-        // local tem mais dados — envia local pra nuvem
+      const localTs  = data.updatedAt  || 0;
+      const cloudTs  = cloudData.updatedAt || 0;
+
+      if (localTs >= cloudTs) {
+        // Local é igual ou mais recente — envia para nuvem
+        data.updatedAt = Date.now();
         await saveToCloud();
-        showSyncMsg('☁️ DADOS LOCAIS ENVIADOS!');
+        showSyncMsg('☁️ NUVEM ATUALIZADA!');
       } else {
-        // nuvem é mais completa — carrega nuvem
-        data = cloudData;
+        // Nuvem é mais recente — merge inteligente (une tarefas dos dois)
+        const merged = { ...cloudData };
+        // Adiciona tarefas locais que não existem na nuvem
+        const cloudIds = new Set(cloudData.tasks.map(t => t.id));
+        const localOnly = data.tasks.filter(t => !cloudIds.has(t.id));
+        merged.tasks = [...cloudData.tasks, ...localOnly];
+        // Merge categorias
+        data.cats.forEach(c => { if (!merged.cats.includes(c)) merged.cats.push(c); });
+        // Merge avatares
+        if (data.catAvatars) {
+          Object.entries(data.catAvatars).forEach(([cat, photo]) => {
+            if (!merged.catAvatars[cat]) merged.catAvatars[cat] = photo;
+          });
+        }
+        data = merged;
         if (!data.cats.includes('TAREFAS')) data.cats.unshift('TAREFAS');
         if (!data.catAvatars) data.catAvatars = {};
         data.tasks.forEach((t, i) => {
@@ -2233,13 +2249,14 @@ fbAuth.onAuthStateChanged(async (user) => {
           if (t.dueDate === undefined) t.dueDate = null;
           if (t.dueTime === undefined) t.dueTime = null;
         });
-        saveLocal(); // salva no IndexedDB local também
+        saveLocal();
         cur = Math.max(0, allCats().indexOf('TAREFAS'));
         render();
         showSyncMsg('☁️ SINCRONIZADO!');
       }
     } else {
       // Sem dados na nuvem — envia os locais
+      data.updatedAt = Date.now();
       await saveToCloud();
       showSyncMsg('☁️ BACKUP CRIADO NA NUVEM!');
     }
